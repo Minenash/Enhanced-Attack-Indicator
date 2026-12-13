@@ -10,7 +10,7 @@ import net.minecraft.world.item.BowItem;
 import net.minecraft.world.item.CrossbowItem;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.ItemStackTemplate;
+import net.minecraft.world.item.BundleItem;
 import net.minecraft.world.item.Items;
 import java.util.List;
 
@@ -87,12 +87,10 @@ public class EnhancedAttackIndicator implements ClientModInitializer {
 				float result = (float) total / maxTotal;
 				return result == 1.0F ? 2.0F : result;
 			}
-			var bundle = stack.get(DataComponents.BUNDLE_CONTENTS);
-			if (bundle != null) {
-				int total = 0;
-				for (ItemStackTemplate item : bundle.items())
-					total += item.count();
-				return total / 64F;
+			if (stack.has(DataComponents.BUNDLE_CONTENTS)) {
+				// Vanilla's weight: one unstackable item fills a bundle, 64 stackable items fill it too.
+				float fullness = BundleItem.getFullnessDisplay(stack);
+				return fullness >= 1.0F ? 2.0F : fullness;
 			}
 		}
 

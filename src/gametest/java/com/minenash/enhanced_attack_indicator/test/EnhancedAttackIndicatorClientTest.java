@@ -37,6 +37,12 @@ public class EnhancedAttackIndicatorClientTest implements FabricClientGameTest {
 			sp.getServer().runCommand("item replace entity @p weapon.mainhand with bundle[bundle_contents=[{id:\"minecraft:dirt\",count:32}]]");
 			context.waitTicks(5);
 			check(progress(context) == 0.5F, "a bundle holding 32 dirt is half full", progress(context));
+			sp.getServer().runCommand("item replace entity @p weapon.mainhand with bundle[bundle_contents=[{id:\"minecraft:ender_pearl\",count:8}]]");
+			context.waitTicks(5);
+			check(progress(context) == 0.5F, "a bundle holding 8 ender pearls is half full", progress(context));
+			sp.getServer().runCommand("item replace entity @p weapon.mainhand with bundle[bundle_contents=[{id:\"minecraft:iron_sword\",count:1}]]");
+			context.waitTicks(5);
+			check(progress(context) == 2.0F, "a bundle holding one sword shows the full indicator", progress(context));
 
 			StringBuilder slots = new StringBuilder();
 			for (int i = 0; i < 27; i++)
