@@ -43,6 +43,11 @@ public class EnhancedAttackIndicatorClientTest implements FabricClientGameTest {
 			sp.getServer().runCommand("item replace entity @p weapon.mainhand with bundle[bundle_contents=[{id:\"minecraft:iron_sword\",count:1}]]");
 			context.waitTicks(5);
 			check(progress(context) == 2.0F, "a bundle holding one sword shows the full indicator", progress(context));
+			sp.getServer().runCommand("item replace entity @p weapon.mainhand with air");
+			sp.getServer().runCommand("item replace entity @p weapon.offhand with crossbow[charged_projectiles=[{id:\"minecraft:arrow\"}]]");
+			context.waitTicks(5);
+			check(progress(context) == 2.0F, "a charged crossbow in the off hand shows the full indicator", progress(context));
+			sp.getServer().runCommand("item replace entity @p weapon.offhand with air");
 
 			StringBuilder slots = new StringBuilder();
 			for (int i = 0; i < 27; i++)

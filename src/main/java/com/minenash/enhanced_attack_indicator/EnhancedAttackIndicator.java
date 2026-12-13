@@ -108,7 +108,7 @@ public class EnhancedAttackIndicator implements ClientModInitializer {
 		}
 
 		if (Config.showRangeWeaponDraw && (mainHand.getItem() == Items.CROSSBOW && CrossbowItem.isCharged(mainHand)
-		                                 || offHand.getItem() == Items.CROSSBOW && CrossbowItem.isCharged(mainHand)))
+		                                 || offHand.getItem() == Items.CROSSBOW && CrossbowItem.isCharged(offHand)))
 			return 2.0F;
 
 		if (Config.weaponCoolDownImportance == Config.WeaponCoolDownImportance.LAST && weaponShouldShow)
