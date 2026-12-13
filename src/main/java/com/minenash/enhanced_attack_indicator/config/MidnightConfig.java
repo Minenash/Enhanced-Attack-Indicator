@@ -7,19 +7,23 @@ import com.google.gson.GsonBuilder;
 import net.fabricmc.api.EnvType;
 import net.fabricmc.api.Environment;
 import net.fabricmc.loader.api.FabricLoader;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.font.TextRenderer;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.gui.Element;
-import net.minecraft.client.gui.Selectable;
-import net.minecraft.client.gui.screen.Screen;
-import net.minecraft.client.gui.widget.*;
-import net.minecraft.screen.ScreenTexts;
-import net.minecraft.client.resource.language.I18n;
-import net.minecraft.text.Style;
-import net.minecraft.text.Text;
-import net.minecraft.util.Formatting;
-
+import net.minecraft.ChatFormatting;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.Font;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.components.AbstractWidget;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.ContainerObjectSelectionList;
+import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.components.StringWidget;
+import net.minecraft.client.gui.components.events.GuiEventListener;
+import net.minecraft.client.gui.narration.NarratableEntry;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.resources.language.I18n;
+import net.minecraft.locale.Language;
+import net.minecraft.network.chat.CommonComponents;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.Style;
 import java.awt.Color;
 import java.lang.annotation.ElementType;
 import java.lang.annotation.Retention;
@@ -30,7 +34,6 @@ import java.lang.reflect.Modifier;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
-import java.util.List;
 import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.function.Predicate;
@@ -55,15 +58,15 @@ public abstract class MidnightConfig {
         Object widget;
         int width;
         int max;
-        Map.Entry<TextFieldWidget,Text> error;
+        Map.Entry<EditBox,Component> error;
         Object defaultValue;
         Object value;
         String tempValue;
         boolean inLimits = true;
         String id;
-        Text name;
+        Component name;
         int index;
-        ClickableWidget colorButton;
+        AbstractWidget colorButton;
     }
 
     public static final Map<String,Class<?>> configClass = new HashMap<>();
@@ -105,7 +108,7 @@ public abstract class MidnightConfig {
         info.id = modid;
 
         if (e != null) {
-            if (!e.name().equals("")) info.name = Text.translatable(e.name());
+            if (!e.name().equals("")) info.name = Component.translatable(e.name());
             if (type == int.class) textField(info, Integer::parseInt, INTEGER_ONLY, (int) e.min(), (int) e.max(), true);
             else if (type == float.class) textField(info, Float::parseFloat, DECIMAL_ONLY, (float) e.min(), (float) e.max(), false);
             else if (type == double.class) textField(info, Double::parseDouble, DECIMAL_ONLY, e.min(), e.max(), false);
@@ -113,15 +116,15 @@ public abstract class MidnightConfig {
                 info.max = e.max() == Double.MAX_VALUE ? Integer.MAX_VALUE : (int) e.max();
                 textField(info, String::length, null, Math.min(e.min(), 0), Math.max(e.max(), 1), true);
             } else if (type == boolean.class) {
-                Function<Object, Text> func = value -> Text.literal((Boolean) value ? "True" : "False").formatted((Boolean) value ? Formatting.GREEN : Formatting.RED);
-                info.widget = new AbstractMap.SimpleEntry<ButtonWidget.PressAction, Function<Object, Text>>(button -> {
+                Function<Object, Component> func = value -> Component.literal((Boolean) value ? "True" : "False").withStyle((Boolean) value ? ChatFormatting.GREEN : ChatFormatting.RED);
+                info.widget = new AbstractMap.SimpleEntry<Button.OnPress, Function<Object, Component>>(button -> {
                     info.value = !(Boolean) info.value;
                     button.setMessage(func.apply(info.value));
                 }, func);
             } else if (type.isEnum()) {
                 List<?> values = Arrays.asList(field.getType().getEnumConstants());
-                Function<Object, Text> func = value -> Text.translatable(modid + ".midnightconfig." + "enum." + type.getSimpleName() + "." + info.value.toString());
-                info.widget = new AbstractMap.SimpleEntry<ButtonWidget.PressAction, Function<Object, Text>>(button -> {
+                Function<Object, Component> func = value -> Component.translatable(modid + ".midnightconfig." + "enum." + type.getSimpleName() + "." + info.value.toString());
+                info.widget = new AbstractMap.SimpleEntry<Button.OnPress, Function<Object, Component>>(button -> {
                     int index = values.indexOf(info.value) + 1;
                     info.value = values.get(index >= values.size() ? 0 : index);
                     button.setMessage(func.apply(info.value));
@@ -133,7 +136,7 @@ public abstract class MidnightConfig {
 
     private static void textField(EntryInfo info, Function<String,Number> f, Pattern pattern, double min, double max, boolean cast) {
         boolean isNumber = pattern != null;
-        info.widget = (BiFunction<TextFieldWidget, ButtonWidget, Predicate<String>>) (t, b) -> s -> {
+        info.widget = (BiFunction<EditBox, Button, Predicate<String>>) (t, b) -> s -> {
             s = s.trim();
             if (!(s.isEmpty() || !isNumber || pattern.matcher(s).matches())) return false;
 
@@ -143,13 +146,13 @@ public abstract class MidnightConfig {
             if (!(isNumber && s.isEmpty()) && !s.equals("-") && !s.equals(".")) {
                 value = f.apply(s);
                 inLimits = value.doubleValue() >= min && value.doubleValue() <= max;
-                info.error = inLimits? null : new AbstractMap.SimpleEntry<>(t, Text.literal(value.doubleValue() < min ?
+                info.error = inLimits? null : new AbstractMap.SimpleEntry<>(t, Component.literal(value.doubleValue() < min ?
                         "§cMinimum " + (isNumber? "value" : "length") + (cast? " is " + (int)min : " is " + min) :
                         "§cMaximum " + (isNumber? "value" : "length") + (cast? " is " + (int)max : " is " + max)));
             }
 
             info.tempValue = s;
-            t.setEditableColor(inLimits? 0xFFFFFFFF : 0xFFFF7777);
+            t.setTextColor(inLimits? 0xFFFFFFFF : 0xFFFF7777);
             info.inLimits = inLimits;
             b.active = entries.stream().allMatch(e -> e.inLimits);
 
@@ -164,7 +167,7 @@ public abstract class MidnightConfig {
                 if (!s.contains("#")) s = '#' + s;
                 if (!HEXADECIMAL_ONLY.matcher(s).matches()) return false;
                 try {
-                    info.colorButton.setMessage(Text.literal("⬛").setStyle(Style.EMPTY.withColor(Color.decode(info.tempValue).getRGB())));
+                    info.colorButton.setMessage(Component.literal("⬛").setStyle(Style.EMPTY.withColor(Color.decode(info.tempValue).getRGB())));
                 } catch (Exception ignored) {}
             }
             return true;
@@ -187,7 +190,7 @@ public abstract class MidnightConfig {
     @Environment(EnvType.CLIENT)
     private static class MidnightConfigScreen extends Screen {
         protected MidnightConfigScreen(Screen parent, String modid) {
-            super(Text.translatable(modid + ".midnightconfig." + "title"));
+            super(Component.translatable(modid + ".midnightconfig." + "title"));
             this.parent = parent;
             this.modid = modid;
             this.translationPrefix = modid + ".midnightconfig.";
@@ -219,8 +222,8 @@ public abstract class MidnightConfig {
             }
         }
 
-        private ButtonWidget button(int x, int y, int width, int height, Text text, ButtonWidget.PressAction action) {
-            return ButtonWidget.builder(text, action).dimensions(x,y,width,height).build();
+        private Button button(int x, int y, int width, int height, Component text, Button.OnPress action) {
+            return Button.builder(text, action).bounds(x,y,width,height).build();
         }
 
         @Override
@@ -228,14 +231,14 @@ public abstract class MidnightConfig {
             super.init();
             if (!reload) loadValues();
 
-            int titleWidth = textRenderer.getWidth(title);
-            this.addDrawableChild( new TextWidget(width / 2 - titleWidth / 2, 12, titleWidth, 9, title, textRenderer));
-            this.addDrawableChild( button(this.width / 2 - 154, this.height - 28, 150, 20, ScreenTexts.CANCEL, button -> {
+            int titleWidth = font.width(title);
+            this.addRenderableWidget( new StringWidget(width / 2 - titleWidth / 2, 12, titleWidth, 9, title, font));
+            this.addRenderableWidget( button(this.width / 2 - 154, this.height - 28, 150, 20, CommonComponents.GUI_CANCEL, button -> {
                 loadValues();
-                Objects.requireNonNull(client).setScreen(parent);
+                Objects.requireNonNull(minecraft).gui.setScreen(parent);
             }));
 
-            ButtonWidget done = this.addDrawableChild( button(this.width / 2 + 4, this.height - 28, 150, 20, ScreenTexts.DONE, (button) -> {
+            Button done = this.addRenderableWidget( button(this.width / 2 + 4, this.height - 28, 150, 20, CommonComponents.GUI_DONE, (button) -> {
                 for (EntryInfo info : entries)
                     if (info.id.equals(modid)) {
                         try {
@@ -243,37 +246,39 @@ public abstract class MidnightConfig {
                         } catch (IllegalAccessException ignored) {}
                     }
                 write(modid);
-                Objects.requireNonNull(client).setScreen(parent);
+                Objects.requireNonNull(minecraft).gui.setScreen(parent);
             }));
 
-            this.list = new MidnightConfigListWidget(this.client, this.width, this.height - 64, 32, 25);
+            this.list = new MidnightConfigListWidget(this.minecraft, this.width, this.height - 64, 32, 25);
 //            if (this.client != null && this.client.world != null) this.list.getRowWidth(false);
-            this.addSelectableChild(this.list);
+            this.addWidget(this.list);
             for (EntryInfo info : entries) {
                 if (info.id.equals(modid)) {
-                    Text name = Objects.requireNonNullElseGet(info.name, () -> Text.translatable(translationPrefix + info.field.getName()));
+                    Component name = Objects.requireNonNullElseGet(info.name, () -> Component.translatable(translationPrefix + info.field.getName()));
 
                     if (info.widget instanceof Map.Entry) {
-                        Map.Entry<ButtonWidget.PressAction, Function<Object, Text>> widget = (Map.Entry<ButtonWidget.PressAction, Function<Object, Text>>) info.widget;
-                        if (info.field.getType().isEnum()) widget.setValue(value -> Text.translatable(translationPrefix + "enum." + info.field.getType().getSimpleName() + "." + info.value.toString()));
+                        Map.Entry<Button.OnPress, Function<Object, Component>> widget = (Map.Entry<Button.OnPress, Function<Object, Component>>) info.widget;
+                        if (info.field.getType().isEnum()) widget.setValue(value -> Component.translatable(translationPrefix + "enum." + info.field.getType().getSimpleName() + "." + info.value.toString()));
                         this.list.addButton(List.of( button(width - 110, 0,100, 20, widget.getValue().apply(info.value), widget.getKey())), name);
                     } else if (info.field.getType() == List.class) {
                         if (!reload) info.index = 0;
-                        TextFieldWidget widget = new TextFieldWidget(textRenderer, width - 160, 0, 150, 20, null);
+                        EditBox widget = new EditBox(font, width - 160, 0, 150, 20, null);
                         widget.setMaxLength(info.width);
-                        if (info.index < ((List<String>)info.value).size()) widget.setText((String.valueOf(((List<String>)info.value).get(info.index))));
-                        else widget.setText("");
-                        Predicate<String> processor = ((BiFunction<TextFieldWidget, ButtonWidget, Predicate<String>>) info.widget).apply(widget, done);
-                        widget.setTextPredicate(processor);
+                        if (info.index < ((List<String>)info.value).size()) widget.setValue((String.valueOf(((List<String>)info.value).get(info.index))));
+                        else widget.setValue("");
+                        Predicate<String> processor = ((BiFunction<EditBox, Button, Predicate<String>>) info.widget).apply(widget, done);
+                        // 26.4 removed EditBox filters, so the processor validates through the responder.
+                        widget.setResponder(processor::test);
                     } else if (info.widget != null) {
-                        TextFieldWidget widget = new TextFieldWidget(textRenderer, width - 160, 0, 150, 20, null);
+                        EditBox widget = new EditBox(font, width - 160, 0, 150, 20, null);
                         widget.setMaxLength(info.width);
-                        widget.setText(info.tempValue);
-                        Predicate<String> processor = ((BiFunction<TextFieldWidget, ButtonWidget, Predicate<String>>) info.widget).apply(widget, done);
-                        widget.setTextPredicate(processor);
+                        widget.setValue(info.tempValue);
+                        Predicate<String> processor = ((BiFunction<EditBox, Button, Predicate<String>>) info.widget).apply(widget, done);
+                        // 26.4 removed EditBox filters, so the processor validates through the responder.
+                        widget.setResponder(processor::test);
                         if (info.field.getAnnotation(Entry.class).isColor()) {
-                            ButtonWidget colorButton = button(width - 185, 0, 20, 20, Text.literal("⬛"), (button -> {}));
-                            try {colorButton.setMessage(Text.literal("⬛").setStyle(Style.EMPTY.withColor(Color.decode(info.tempValue).getRGB())));} catch (Exception ignored) {}
+                            Button colorButton = button(width - 185, 0, 20, 20, Component.literal("⬛"), (button -> {}));
+                            try {colorButton.setMessage(Component.literal("⬛").setStyle(Style.EMPTY.withColor(Color.decode(info.tempValue).getRGB())));} catch (Exception ignored) {}
                             info.colorButton = colorButton;
                         }
                     } else {
@@ -284,25 +289,27 @@ public abstract class MidnightConfig {
 
         }
         @Override
-        public void render(DrawContext context, int mouseX, int mouseY, float delta) {
-            super.render(context,mouseX,mouseY,delta);
-            this.list.render(context, mouseX, mouseY, delta);
+        public void extractRenderState(GuiGraphicsExtractor context) {
+            super.extractRenderState(context);
+            this.list.extractRenderState(context);
+            int mouseX = context.mouseX();
+            int mouseY = context.mouseY();
 //            context.drawCenteredTextWithShadow(textRenderer, title, , 0xFFFFFF);
 
             for (EntryInfo info : entries) {
                 if (info.id.equals(modid)) {
                     if (list.getHoveredButton(mouseX,mouseY).isPresent()) {
-                        ClickableWidget buttonWidget = list.getHoveredButton(mouseX,mouseY).get();
-                        Text text = ButtonEntry.buttonsWithText.get(buttonWidget);
-                        Text name = Text.translatable(this.translationPrefix + info.field.getName());
+                        AbstractWidget buttonWidget = list.getHoveredButton(mouseX,mouseY).get();
+                        Component text = ButtonEntry.buttonsWithText.get(buttonWidget);
+                        Component name = Component.translatable(this.translationPrefix + info.field.getName());
                         String key = translationPrefix + info.field.getName() + ".tooltip";
 
-                        if (info.error != null && text.equals(name)) context.drawTooltip(textRenderer, info.error.getValue(), mouseX, mouseY);
-                        else if (I18n.hasTranslation(key) && text.equals(name)) {
-                            List<Text> list = new ArrayList<>();
-                            for (String str : I18n.translate(key).split("\n"))
-                                list.add(Text.literal(str));
-                            context.drawTooltip(textRenderer, list, mouseX, mouseY);
+                        if (info.error != null && text.equals(name)) context.setTooltipForNextFrame(font, info.error.getValue(), mouseX, mouseY);
+                        else if (Language.getInstance().has(key) && text.equals(name)) {
+                            List<Component> list = new ArrayList<>();
+                            for (String str : I18n.get(key).split("\n"))
+                                list.add(Component.literal(str));
+                            context.setComponentTooltipForNextFrame(font, list, mouseX, mouseY);
                         }
                     }
                 }
@@ -310,24 +317,24 @@ public abstract class MidnightConfig {
         }
     }
     @Environment(EnvType.CLIENT)
-    public static class MidnightConfigListWidget extends ElementListWidget<ButtonEntry> {
-        TextRenderer textRenderer;
+    public static class MidnightConfigListWidget extends ContainerObjectSelectionList<ButtonEntry> {
+        Font textRenderer;
 
-        public MidnightConfigListWidget(MinecraftClient minecraftClient, int i, int j, int k, int m) {
+        public MidnightConfigListWidget(Minecraft minecraftClient, int i, int j, int k, int m) {
             super(minecraftClient, i, j, k, m);
             this.centerListVertically = false;
-            textRenderer = minecraftClient.textRenderer;
+            textRenderer = minecraftClient.font;
         }
 
         @Override
-        protected int getScrollbarX() { return this.width -7; }
+        protected int scrollBarX() { return this.width -7; }
 
-        public void addButton(List<ClickableWidget> buttons, Text text) {
+        public void addButton(List<AbstractWidget> buttons, Component text) {
             this.addEntry(ButtonEntry.create(buttons, text));
         }
         @Override
         public int getRowWidth() { return 10000; }
-        public Optional<ClickableWidget> getHoveredButton(double mouseX, double mouseY) {
+        public Optional<AbstractWidget> getHoveredButton(double mouseX, double mouseY) {
             for (ButtonEntry buttonEntry : this.children()) {
                 if (!buttonEntry.buttons.isEmpty() && buttonEntry.buttons.get(0).isMouseOver(mouseX, mouseY)) {
                     return Optional.of(buttonEntry.buttons.get(0));
@@ -336,30 +343,32 @@ public abstract class MidnightConfig {
             return Optional.empty();
         }
     }
-    public static class ButtonEntry extends ElementListWidget.Entry<ButtonEntry> {
-        private static final TextRenderer textRenderer = MinecraftClient.getInstance().textRenderer;
-        public final List<ClickableWidget> buttons;
-        private final TextWidget text;
-        private final List<ClickableWidget> children = new ArrayList<>();
-        public static final Map<ClickableWidget, Text> buttonsWithText = new HashMap<>();
+    public static class ButtonEntry extends ContainerObjectSelectionList.Entry<ButtonEntry> {
+        private static final Font textRenderer = Minecraft.getInstance().font;
+        public final List<AbstractWidget> buttons;
+        private final StringWidget text;
+        private final List<AbstractWidget> children = new ArrayList<>();
+        public static final Map<AbstractWidget, Component> buttonsWithText = new HashMap<>();
 
-        private ButtonEntry(List<ClickableWidget> buttons, Text text) {
+        private ButtonEntry(List<AbstractWidget> buttons, Component text) {
             if (!buttons.isEmpty()) buttonsWithText.put(buttons.get(0),text);
             this.buttons = buttons;
-            this.text = new TextWidget(12, 0, textRenderer.getWidth(text), 9, text, textRenderer);
+            this.text = new StringWidget(12, 0, textRenderer.width(text), 9, text, textRenderer);
 
             children.addAll(buttons);
         }
-        public static ButtonEntry create(List<ClickableWidget> buttons, Text text) {
+        public static ButtonEntry create(List<AbstractWidget> buttons, Component text) {
             return new ButtonEntry(buttons, text);
         }
-        public void render(DrawContext context, int index, int y, int x, int entryWidth, int entryHeight, int mouseX, int mouseY, boolean hovered, float tickDelta) {
+        @Override
+        public void extractContent(GuiGraphicsExtractor context, boolean hovered) {
+            int y = this.getY();
             text.setY(y + 5);
-            text.render(context, mouseX, mouseY, tickDelta);
-            buttons.forEach(b -> { b.setY(y); b.render(context, mouseX, mouseY, tickDelta); });
+            text.extractRenderState(context);
+            buttons.forEach(b -> { b.setY(y); b.extractRenderState(context); });
         }
-        public List<? extends Element> children() {return children;}
-        public List<? extends Selectable> selectableChildren() {return children;}
+        public List<? extends GuiEventListener> children() {return children;}
+        public List<? extends NarratableEntry> narratables() {return children;}
     }
     @Retention(RetentionPolicy.RUNTIME) @Target(ElementType.FIELD) public @interface Entry {
         int width() default 100;

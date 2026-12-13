@@ -1,0 +1,7 @@
+{
+  "schemaVersion": 1,
+  "id": "enhanced_attack_indicator-test",
+  "version": "1.0.0",
+  "environment": "*",
+  "entrypoints": { "fabric-client-gametest": ["com.minenash.enhanced_attack_indicator.test.EnhancedAttackIndicatorClientTest"] }
+}
